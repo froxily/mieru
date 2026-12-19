@@ -41,6 +41,8 @@ EXCLUSION_LABELS: dict[str, str] = {
     "duplicate_reliable": "Confirmed duplicates (same transaction ID, identical content)",
     "duplicate_possible": "Possible duplicates (identical rows; excluded only if you opt in)",
     "cancelled": "Cancelled orders",
+    "non_product": "Not product sales (postage, fees, vouchers, manual entries)",
+    "zero_price": "Zero-price rows (stock write-offs and adjustments)",
     "order_total_conflict": "Orders whose total differs between their lines",
     "invalid_amount": "Missing or unreadable amount",
     "invalid_date": "Missing or unreadable date",
@@ -60,6 +62,29 @@ FLAG_LABELS: dict[str, str] = {
     "is_return": "Returns / credits (netted)",
 }
 LINE_BASES: frozenset[str] = frozenset({"line_amount", "quantity_x_unit_price", "unit_price_one_unit_per_row"})
+
+ORDER_TOTAL_SCOPED_SQL: str = """ranked AS (
+    SELECT *,
+        exclusion_reason IS NULL AS contributes,
+        ROW_NUMBER() OVER (PARTITION BY order_id, exclusion_reason IS NULL ORDER BY _row_id) AS order_line_rank
+    FROM classified
+),
+scoped AS (
+    SELECT *,
+        CASE
+            WHEN NOT contributes THEN NULL
+            WHEN order_id IS NULL THEN order_total
+            WHEN order_line_rank = 1 THEN order_total
+            ELSE NULL
+        END AS order_value_once
+    FROM ranked
+)"""
+LINE_SCOPED_SQL: str = """scoped AS (
+    SELECT *,
+        exclusion_reason IS NULL AS contributes,
+        CAST(NULL AS DOUBLE) AS order_value_once
+    FROM classified
+)"""
 
 
 @dataclass(frozen=True)
@@ -115,6 +140,7 @@ class DatasetContext:
     role_columns: dict[str, str]
     policies: dict[str, bool]
     region_column: str = "region"
+    extra_exclusions: tuple[tuple[str, str], ...] = ()
 
     def capability(self, name: str) -> tuple[bool, str | None]:
         entry = self.capabilities.get(name, {"available": False, "reason": "Not available."})
@@ -281,7 +307,7 @@ def value_expression(metric: UploadMetric, context: DatasetContext) -> str:
 
 
 def scope_reasons(scopes: tuple[str, ...], context: DatasetContext) -> list[tuple[str, str]]:
-    cases: list[tuple[str, str]] = []
+    cases: list[tuple[str, str]] = list(context.extra_exclusions)
     if "revenue" in scopes:
         if context.revenue_basis == "order_total":
             cases.append(("order_total_conflict", "order_total_conflict"))
@@ -308,6 +334,7 @@ def classified_cte(scopes: tuple[str, ...], context: DatasetContext, filters: Fi
         "WHEN ? AND is_cancelled THEN 'cancelled'",
     ] + [f"WHEN {condition} THEN '{reason}'" for reason, condition in extra]
     where_sql, where_parameters = filters.where(context.region_column)
+    scoped_sql = ORDER_TOTAL_SCOPED_SQL if context.revenue_basis == "order_total" else LINE_SCOPED_SQL
     sql = f"""
 classified AS (
     SELECT *,
@@ -318,22 +345,7 @@ classified AS (
     FROM canon_lines
     WHERE {where_sql}
 ),
-ranked AS (
-    SELECT *,
-        exclusion_reason IS NULL AS contributes,
-        ROW_NUMBER() OVER (PARTITION BY order_id, exclusion_reason IS NULL ORDER BY _row_id) AS order_line_rank
-    FROM classified
-),
-scoped AS (
-    SELECT *,
-        CASE
-            WHEN NOT contributes THEN NULL
-            WHEN order_id IS NULL THEN order_total
-            WHEN order_line_rank = 1 THEN order_total
-            ELSE NULL
-        END AS order_value_once
-    FROM ranked
-)"""
+{scoped_sql}"""
     reasons = list(BASE_REASONS) + [reason for reason, _condition in extra]
     return sql, context.policy_parameters(policies) + where_parameters, reasons
 

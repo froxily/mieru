@@ -28,7 +28,7 @@ Both are also downloadable from the Upload page. Both produce **identical** resu
 
 ## Suggested 5-minute flow
 1. Open the live demo, https://mieru.braveocean-6888a480.centralindia.azurecontainerapps.io, in a fresh browser window (the intro plays once per browser session).
-2. **Olist demo** (sidebar): Executive overview → Delivery & reviews (SLA simulator) → Research findings.
+2. **Olist marketplace** (sidebar): Executive overview → Delivery & reviews (SLA simulator) → Research findings.
 3. **Upload spreadsheet** → drop `mieru-demo-retail-orders-ja.xlsx`. Point out the processing steps and the "How MIERU interpreted this file" banner (Japanese columns mapped automatically, title row skipped).
 4. Dashboard → click **ƒ** on *Net revenue* → the Metric Debugger shows the formula, SQL, source columns and 2,400 = 2,361 + 39.
 5. **Performance** → revenue bridge, profitability, returns, discounts, concentration.

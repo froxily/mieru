@@ -5,7 +5,8 @@
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
-VALID_UNITS: frozenset[str] = frozenset({"currency", "count", "ratio", "score", "days", "index", "share"})
+MONEY_DECIMALS: int = 6
+VALID_UNITS: frozenset[str] = frozenset({"currency", "count", "ratio", "score", "days", "index", "share", "multiple"})
 
 
 @dataclass(frozen=True)

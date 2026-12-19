@@ -12,11 +12,12 @@ This reference describes the checked-in implementation. Metric semantics and rul
 
 `mieru.main.create_app` constructs one FastAPI application. `mieru.__main__.main` starts Uvicorn with `"mieru.main:create_app"` and `factory=True`. The application includes API routers, mounts the original research FastAPI application, and serves the built React SPA from `frontend/dist` through `mount_frontend`. API documentation is at `/api/docs`; OpenAPI is at `/api/openapi.json`.
 
-The two workspaces have separate data paths:
+The three workspaces have separate data paths:
 
 | Workspace | Data and computation | Boundary |
 |---|---|---|
 | Olist marketplace demo | `data/marketplace.duckdb`, seven research/dashboard marts, `outputs/metrics_summary.json`; `OlistWarehouse` opens DuckDB read-only | Fixed Olist schemas, delivered-order rules, `customer_unique_id` resolution and BRL GMV |
+| Atlas | `data/atlas.duckdb`, built by `run_atlas.py` from the dbt project in `atlas/`; `AtlasWarehouse` opens DuckDB read-only | One schema per business holding the same `canon_lines` contract as uploads; fixed policies |
 | Your data | One `var/datasets/<dataset_id>/dataset.duckdb` per upload; generic inference and canonicalization | Session ownership, expiry, inferred grain/revenue basis and reversible policies; no Olist table dependency in `process_dataset` |
 
 This separation lets uploads use their own source columns and revenue semantics without changing the Olist marts or research API. See `process_dataset`, `OlistWarehouse` and `src/warehouse.py`.
@@ -81,6 +82,85 @@ All routes below are GETs. Sources: `mieru/api/olist.py`, `mieru/api/metrics.py`
 | `/api/olist/research/docs`, `/api/olist/research/redoc`, `/api/olist/research/openapi.json` | Mounted application's default FastAPI documentation/schema routes |
 | `/api/metrics/olist` | `OLIST_METRICS` definitions and availability |
 | `/api/metrics/olist/{metric_id}/explain` | `explain_olist_metric`: value, SQL, counts, lineage and upstream funnel |
+
+## 2b. Atlas path
+
+`run_atlas.main` downloads Online Retail II (checked by SHA-256), converts both worksheets to Parquet, runs `dbt build` from an isolated environment (`.venv-dbt`, `requirements-dbt.txt`), then publishes `data/atlas.duckdb` in one atomic file replacement. dbt is needed only to build; the app never imports it.
+
+| dbt layer | Models | Role |
+|---|---|---|
+| staging | `stg_olist__order_lines`, `stg_retail__lines`, `int_retail__classified` | Typing, joins, and a flag on every retail row: sheet overlap, credit note, non-product code |
+| canon | `olist.canon_lines`, `online_retail.canon_lines` | The upload line contract (`CANONICAL_COLUMNS`) plus `is_non_product` and `is_zero_price` |
+| marts | `row_accounting`, `fct_orders`, `dim_customers`, `dim_products`, `retention_curve`, `weekday_profile`, `monthly_profile`, `olist_reconciliation` | Order, customer and product grain for the comparison |
+
+- **One engine.** `Business.context` returns the same `DatasetContext` an upload uses, with two extra exclusions. `build_dashboard`, `build_performance`, `build_upload_customers` and `build_upload_insights` run unchanged on each business schema. The comparison metrics in `comparable.py` read the marts and return the same `MetricExplanation`, so the Metric Debugger works on all of them.
+- **New customers.** Both businesses traded before their files begin, so customers first seen in the opening 90 days may be old regulars. Repeat and first-year metrics leave them out. For Online Retail II this moves the 90-day repeat rate from 44.2% to 39.0%; Olist does not change.
+- **Precomputed pages.** The build stores each unfiltered page in `meta.payloads` with a fingerprint of the analytics source code. If the code has changed since the build, the stored page is ignored and calculated live.
+- **Determinism.** Money is rounded to six decimals before it is ranked, thresholded or modelled. Without this, a fully refunded customer nets to about 1e-10 and counts as having positive revenue on some runs.
+
+| Endpoint | Result |
+|---|---|
+| `/api/atlas` | Businesses, comparison metrics, findings, chart series, build details |
+| `/api/atlas/{slug}/dashboard`, `/performance` | Accept the same filters as uploads |
+| `/api/atlas/{slug}/customers`, `/insights`, `/forecast`, `/notes` | `notes` holds the row accounting, judgement calls and reconciliation |
+| `/api/atlas/{slug}/metrics/{metric_id}/explain` | Evidence for any engine or comparison metric |
+
+To add a business: check its terms in [data-licences.md](data-licences.md), write a staging model and a `canon_lines` adapter, add the slug to `mart_lines.sql`, and register a `Business`. The contract, accounting and reconciliation tests then run on it.
+
+## 2c. Why Engine path
+
+[`mieru/why/`](../mieru/why) explains a change between two periods for an Atlas business or an upload. Method, score and limits: [why-engine.md](why-engine.md).
+
+| Module | Role |
+|---|---|
+| `cube.py` | Reads the contributing lines once through `classified_cte`, then summarises each month or week by segment |
+| `decompose.py` | The exact log-mean split |
+| `search.py` | Scores every segment against the rest of the business and its own past, then ranks the causes |
+| `alerts.py` | Flags weeks outside the usual range, using earlier weeks only |
+| `service.py` | Builds the page payloads and their wording |
+| `faults.py`, `benchmark.py` | Plant known faults and score the engine; `benchmark.json` holds the published result and the version it belongs to |
+
+`run_atlas.py` stores every explanation in `meta.payloads` (about 240 pages). The Atlas endpoints refuse periods that are not offered, so a visitor cannot start a calculation over a million rows.
+
+## 2d. Causal Lab path
+
+`run_causal.py` downloads two public experiments (checked by SHA-256), runs four studies and writes `mieru/causal/results.json`, about 130 KB. The app reads that file and never needs the raw data. Findings and limits: [causal-lab.md](causal-lab.md).
+
+| Module | Role |
+|---|---|
+| `experiments.py` | Differences and intervals, group checks, Holm, CUPED, sample sizes, always-valid intervals |
+| `methods.py` | Six ways to estimate an effect, with cross-fitting for the doubly robust ones |
+| `uplift.py` | Rankings by predicted gain, gain curves, policy values |
+| `recovery.py` | Breaks the randomness of a known experiment and scores each method |
+| `late_delivery.py` | The Olist retest: controls, placebo, hidden-cause test, review timing |
+| `study.py`, `service.py` | Assemble the studies; turn saved results into sentences and run the two calculators |
+
+| Endpoint | Result |
+|---|---|
+| `/api/lab` | All saved results, findings and the proposed survey test |
+| `/api/lab/plan` | People needed for a test |
+| `/api/lab/read` | Verdict, interval and group check for a finished test |
+
+## 2e. Japan, Decide and Ask paths
+
+| Package | Built by | What the app reads |
+|---|---|---|
+| `mieru/japan/` | `run_japan.py` from `snapshot/` (about a minute); `--refresh` downloads the official files first | `results.json` |
+| `mieru/decide/` | `run_decide.py` from `data/atlas.duckdb` (about 15 seconds) | `results.json`, plus the Causal Lab and Japan results for the memos |
+| `mieru/ask/` | Nothing to build | The Atlas or an upload, through the metric engine |
+
+`japan/study.py` and `decide/study.py` carry a fingerprint of their code (and of the Japanese snapshot). A test fails if the code changes without a rerun.
+
+| Endpoint | Result |
+|---|---|
+| `/api/japan/tax`, `/api/japan/retail` | The tax study; monthly sales, prices and amount sold |
+| `/api/decide/stock`, `/api/decide/stock/plan` | Forecasts and scores; order amounts for given costs |
+| `/api/decide/what-if`, `/late`, `/email` | Tested effects and refused ideas; one scenario each |
+| `/api/decide/memos` | One memo for each dataset |
+| `/api/atlas/{slug}/ask`, `/api/datasets/{id}/ask` | A reading of the question, with an answer or a reason to decline |
+| `/api/ask/score` | Published scores of the question reader |
+
+Methods and limits: [japan-tax-2019.md](japan-tax-2019.md), [decide.md](decide.md), [ask-and-languages.md](ask-and-languages.md). The last one also explains the Japanese interface.
 
 ## 3. Upload pipeline
 
@@ -220,10 +300,14 @@ When `enable_hsts` is true, HSTS is `max-age=31536000; includeSubDomains`. `reso
 
 ## 8. Frontend architecture
 
-`main.tsx` composes `QueryClientProvider`, `BrowserRouter` and `MetricDebuggerProvider`. Query defaults are `refetchOnWindowFocus: false`, `retry: 1`. `App.tsx` lazy-loads pages under `AppShell` with `Suspense` / `PageSkeleton`; `/` and `/olist` redirect to `/olist/overview`.
+`main.tsx` composes `QueryClientProvider`, `BrowserRouter` and `MetricDebuggerProvider`. Query defaults are `refetchOnWindowFocus: false`, `retry: 1`. `App.tsx` lazy-loads pages under `AppShell` with `Suspense` / `PageSkeleton`; `/` redirects to `/atlas` and `/olist` to `/olist/overview`.
 
 | Route | File under `frontend/src/pages/` |
 |---|---|
+| `/atlas` | `atlas/AtlasPage.tsx` |
+| `/atlas/:slug`, `/why`, `/performance`, `/customers`, `/insights` | `atlas/BusinessPages.tsx` |
+| `/atlas/:slug/notes` | `atlas/BusinessNotesPage.tsx` |
+| `/lab/experiments`, `/targeting`, `/methods`, `/late-delivery` | `lab/*.tsx` |
 | `/olist/overview` | `olist/OverviewPage.tsx` |
 | `/olist/delivery` | `olist/DeliveryPage.tsx` |
 | `/olist/customers` | `olist/CustomersPage.tsx` |
@@ -233,6 +317,7 @@ When `enable_hsts` is true, HSTS is `max-age=31536000; includeSubDomains`. `reso
 | `/olist/research` | `olist/ResearchPage.tsx` |
 | `/data` | `data/UploadPage.tsx` |
 | `/data/:datasetId` | `data/DatasetDashboardPage.tsx` |
+| `/data/:datasetId/why` | `data/DatasetWhyPage.tsx` |
 | `/data/:datasetId/performance` | `data/DatasetPerformancePage.tsx` |
 | `/data/:datasetId/quality` | `data/DataQualityPage.tsx` |
 | `/data/:datasetId/insights` | `data/DatasetInsightsPage.tsx` |
@@ -256,12 +341,16 @@ Counts are the cases pytest and Vitest collect (parametrised tests count once pe
 |---|---:|---:|---|
 | `tests/test_pipeline.py` | 9 | 14 | Delivered-order grain; Welch review difference; plausible seller Gini; four figures; three legacy endpoint smoke cases; simulator sign dependence; cohort validation/M0; multiline review parsing |
 | `tests/test_baseline_regression.py` | 2 | 2 | Research baseline comparison (`rel_tol=1e-9`, `abs_tol=1e-12`, named volatile paths ignored); snapshot files exist. Comparison skips when current metrics are absent |
-| `tests/product/test_olist_api.py` | 14 | 31 | Research/API parity; GMV reconciliation; all 16 `OLIST_METRICS` explanations; three mounted legacy routes; figure whitelist; headers/SPA; secret validation; insight evidence; forecasts; customer and market totals/intervals |
+| `tests/product/test_olist_api.py` | 15 | 32 | Research/API parity; GMV reconciliation; all 16 `OLIST_METRICS` explanations; three mounted legacy routes; figure whitelist; headers/SPA; secret validation; insight evidence; forecasts; customer and market totals/intervals |
 | `tests/product/test_upload_pipeline.py` | 33 | 38 | Hand-calculated revenue/grain/return/policy fixtures; encodings/formats; six invalid-file cases; size/CSRF/ownership/expiry; metric invariants; remapping; insights; export safety/filtering; forecasts/customers; bridge, cost reversal, profitability, concentration and report tables |
 | `tests/product/test_upload_edge_cases.py` | 10 | 10 | Row-order invariance; doubled identified lines; possible duplicates kept; split payments; mixed dates; uncached formulas; missing dates; ragged rows; IP rate limit |
 | [`tests/product/test_review_regressions.py`](../tests/product/test_review_regressions.py) | 14 | 14 | Sparse XLSX pre-iteration rejection; order-total returns; line-total/ambiguous-amount handling; discounted returns; money vs Excel serials; mixed-currency insight gate; missing-order trend revenue; filtered report impact; mapping rollback; concurrent policy updates; later-day repeat; final-month censoring; empty complete week |
 | [`tests/product/test_forecast.py`](../tests/product/test_forecast.py) | 7 | 7 | Minimum history; partial periods; no future feature leakage; equal evaluation counts; seasonal skill; scarce-residual interval suppression; simulated interval coverage between 0.65 and 0.97 |
-| **Total** | **89** | **116** | pytest collects 116 cases |
+| `tests/product/test_demo_samples.py` | 2 | 2 | The English CSV and the Japanese workbook give identical, pinned KPIs |
+| `tests/product/test_atlas.py` | 21 | 28 | Row accounting; independent pandas totals and repeat rate; marts vs engine; stored vs live pages; GMV reconciliation; findings quote the table |
+| [`tests/product/test_why_engine.py`](../tests/product/test_why_engine.py) | 24 | 29 | Exact and reversible splits; agreement with the metric engine; independent price index; planted faults; no use of later weeks; score belongs to the engine; session isolation |
+| [`tests/product/test_causal_lab.py`](../tests/product/test_causal_lab.py) | 25 | 29 | Methods recover a simulated effect and cover it; sample sizes against the textbook; gain curves and policies; hidden-cause formulas; saved results against a direct calculation and against the code version |
+| **Total** | | **205** | |
 
 `tests/product/conftest.py` constructs isolated test settings under `.cache/test-var/<uuid>` and factory-created apps. `upload_helpers.py` uploads with the mutation header and polls for ready/failed. The research fixture can invoke `run_pipeline` when artifacts are absent; it was not invoked for this documentation work.
 
@@ -273,4 +362,7 @@ Counts are the cases pytest and Vitest collect (parametrised tests count once pe
 | `features/datasets/DatasetChrome.test.tsx` | 7 | 8 | Processing stages, clarification titles/dismissal, schema badges, two active-tab cases |
 | `features/datasets/queries.test.ts` | 4 | 6 | Empty filters, three date-bound combinations, repeated values, URL encoding |
 | `charts/waterfall.test.ts` | 3 | 3 | Total anchors, floating deductions, zero/loss resets, no input mutation, empty bridge |
-| **Total** | **33** | **49** | Vitest collects 49 cases |
+| `components/WhySections.test.tsx` | 11 | 11 | Headline and labels, flagged weeks, deep links, comparison switch, published score, missing data, axe |
+| `pages/lab/lab.test.tsx` | 11 | 14 | The four Causal Lab pages on the real saved results, both calculators, axe |
+| Other suites: Atlas pages, theme, chart colours, brand intro, accessibility | | 72 | |
+| **Total** | | **146** | |

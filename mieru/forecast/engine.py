@@ -13,6 +13,8 @@ from sklearn.ensemble import RandomForestRegressor
 from sklearn.linear_model import Ridge
 from sklearn.preprocessing import StandardScaler
 
+from mieru.metrics.definitions import MONEY_DECIMALS
+
 RANDOM_SEED: int = 42
 MONTHLY_MIN_PERIODS: int = 18
 WEEKLY_MIN_PERIODS: int = 30
@@ -61,7 +63,7 @@ def regularize(points: list[dict[str, Any]], granularity: str, value_key: str) -
     complete = [point for point in points if not point.get("is_partial") and point.get(value_key) is not None]
     if not complete:
         return Series(periods=[], values=np.array([]), granularity=granularity)
-    by_period = {dt.date.fromisoformat(point["period"]): float(point[value_key]) for point in complete}
+    by_period = {dt.date.fromisoformat(point["period"]): round(float(point[value_key]), MONEY_DECIMALS) for point in complete}
     first, last = min(by_period), max(by_period)
     periods: list[dt.date] = []
     values: list[float] = []

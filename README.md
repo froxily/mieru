@@ -11,28 +11,35 @@
 > **© 2026 Akshat Mishra. All rights reserved.** Not licensed for copying, running or reuse; see
 > [LICENSE](LICENSE).
 
-# MIERU 見える — Commerce Intelligence Studio
+# MIERU 見える: a decision lab for commerce
 
-> **Upload a sales spreadsheet and get trustworthy, explainable analytics automatically, with every number auditable.**
+> **Real businesses, one set of rules, and five questions in order: what happened, why, did our action cause it, what happens next, and what should we do?** In English and Japanese.
 
-**Live demo:** https://mieru.braveocean-6888a480.centralindia.azurecontainerapps.io (hosted on Azure Container Apps and scaled to zero when idle, so the first visit can take up to a minute to wake it).
+**Live demo:** https://mieru.braveocean-6888a480.centralindia.azurecontainerapps.io (hosted on Azure Container Apps and scaled to zero when idle, so the first visit can take up to a minute to wake it). It runs v2.1.
 
-![A 26-second tour of the live demo: executive overview, the Metric Debugger, delivery and reviews, and the decision center](docs/media/mieru-tour.gif)
+![A 36-second tour of the live demo: two businesses side by side, why revenue changed, late deliveries retested, Japan's tax rise in English and Japanese, the stock planner and a question in plain words](docs/media/mieru-tour.gif)
 
-*A 26-second tour of the live demo ([MP4](docs/media/mieru-tour.mp4)).*
+*A 36-second tour of the live demo ([MP4](docs/media/mieru-tour.mp4)).*
 
-| Executive overview | Delivery & reviews |
+| Two businesses, one set of rules | Why revenue changed |
 | --- | --- |
-| ![MIERU executive overview: GMV, delivered orders, average order value and monthly performance](docs/media/mieru-overview.webp) | ![MIERU delivery and reviews: SLA breach rate, review gap and an adjusted odds ratio of 16.3](docs/media/mieru-delivery.webp) |
+| ![MIERU Atlas: a Brazilian marketplace and a UK gift retailer measured with the same definitions](docs/media/mieru-atlas.webp) | ![MIERU Why Engine: the parts of a monthly revenue change and the segments behind it](docs/media/mieru-why.webp) |
+| **Japan's tax rise, in Japanese** | **Stock planner** |
+| ![MIERU Japan study in Japanese: the rush before the 2019 consumption tax rise and the dip after it](docs/media/mieru-japan.webp) | ![MIERU stock planner: product forecasts turned into order amounts from the shop's own costs](docs/media/mieru-stock.webp) |
 
-MIERU (*mieru*, Japanese for "to be visible") is a full-stack e-commerce analytics product with two workspaces:
+MIERU (*mieru*, Japanese for "to be visible") is a full-stack analytics project:
 
 | Workspace | What it does |
 |---|---|
+| **Atlas** | Two real businesses, a Brazilian marketplace (112,650 order items) and a UK gift retailer (1,067,371 rows), cleaned into one line model with dbt and measured with the same metric definitions. Every source row is either counted or left out for one stated reason. **Why it changed** then explains any month or unusual week. |
+| **Causal Lab** | Asks whether an action *caused* a result: a real email test on 64,000 customers, targeting on 14 million people, causal methods put on trial against a known truth, and the Olist late-delivery finding tested again. |
+| **Japan** | What the consumption tax rises of 1997, 2014 and 2019 did to each type of shop, from official statistics with price changes removed. Written up in [English](docs/japan-tax-2019.md) and [Japanese](docs/japan-tax-2019.ja.md). |
+| **Decide** | A stock planner that turns product forecasts into orders, a what-if page that only uses tested effects, and a one-page memo for each dataset. [docs/decide.md](docs/decide.md) |
+| **Ask** | Plain-language questions in English or Japanese, answered by the metric engine. It shows how it read the question and declines when a word has no place. [docs/ask-and-languages.md](docs/ask-and-languages.md) |
 | **Your data** | Drop a CSV or Excel export. MIERU detects the file's structure, recognises its columns (English, Japanese, Portuguese and Spanish names), resolves revenue without double counting and applies conservative, reversible cleaning. It then builds an executive dashboard, performance analytics (revenue bridge, profitability, returns, discounts, concentration), customer intelligence (RFM, cohorts, repeat purchase), a revenue forecast, evidence-gated insight cards, a **Data Quality Impact Explorer**, a **Metric Debugger** and exports — with no forms and no mapping wizard. |
 | **Olist marketplace demo** | Interactive dashboards over **96,470 real delivered orders** from Olist (Brazil's largest department-store marketplace), backed by a preserved, reproducible research study: DuckDB marts, statistical tests and logistic regression. |
 
-Stack: **Python 3.14 · FastAPI · DuckDB · pandas · SciPy · statsmodels · scikit-learn · React 19 · TypeScript · Vite 8 · Plotly · TanStack Query · pytest · Vitest · axe-core**
+Stack: **Python 3.14 · FastAPI · DuckDB · dbt · pandas · SciPy · statsmodels · scikit-learn · React 19 · TypeScript · Vite 8 · Plotly · TanStack Query · pytest · Vitest · axe-core**
 
 ---
 
@@ -40,6 +47,13 @@ Stack: **Python 3.14 · FastAPI · DuckDB · pandas · SciPy · statsmodels · s
 
 | Capability | Verified by |
 |---|---|
+| **Atlas:** side-by-side comparison on currency-free metrics, shared dashboards per business, and data notes that account for every source row | 24 dbt data tests; totals equal an independent pandas calculation; Olist reconciles to the published GMV (tests) |
+| **Why it changed** (Atlas and uploads): an exact split of any revenue change, a search for the segments that behaved unusually, and weekly flags | 600 faults planted in real months: **49% named on the first guess, against 28%** for picking the biggest mover; 7% false alarms. Method and failures: [docs/why-engine.md](docs/why-engine.md) |
+| **Causal Lab:** test planner and reader, group checks, uplift targeting, six methods tried on data with a known effect, late delivery retested | Same-against-same tests give 4.5% to 5.3% false alarms; machine learning with double robustness recovered the truth in 9 of 9 recorded cases, and no method passed when two reasons were hidden. [docs/causal-lab.md](docs/causal-lab.md) |
+| **Japan study:** rush before and dip after each tax rise, for 14 types of shop | Growth rates match all 4,857 published by the ministry; the forecast method was fixed before any tax rise was measured; one result recalculated independently |
+| **Stock planner:** four-week forecasts per product, with ranges that set the order | On 11,765 forecasts for months kept out of the choice, **50% error against 79%** for last year's sales. Repeating the last four weeks already gets 53% |
+| **Ask:** questions in plain words | 100 unseen questions: 84 right, 13 declined, 3 wrong. After fixes, 60 new ones: 53 right, 7 declined, none wrong |
+| **English and Japanese:** every interface text, including charts and server messages | Two checks fail if a text has no Japanese version; every page read in the browser |
 | **Olist demo:** executive overview, delivery & reviews (with an SLA risk simulator), customers & retention (cohorts, RFM), sellers & concentration (Lorenz, tiers), categories & regions (scorecards with Wilson 95% CIs), Decision Center, research findings | API values equal the research pipeline's `metrics_summary.json`; category and state GMV each reconcile to R$15,423,084.73 (tests) |
 | **Metric Debugger** for every KPI: formula, executed SQL, source columns, grain, exclusions, record counts, lineage | `input = contributing + Σ excluded` asserted for every metric; KPI value = debugger value |
 | **Upload → automatic dashboard** for CSV / TSV / TXT / XLSX: KPIs, trend with fair period comparison, product / category / region / channel breakdowns, filters | hand-computed fixtures |
@@ -59,7 +73,7 @@ Stack: **Python 3.14 · FastAPI · DuckDB · pandas · SciPy · statsmodels · s
 
 **Independent review:** a read-only correctness/security review of the upload stack found 13 issues (e.g. returned items charging their cost twice, a sparse-XLSX memory exhaustion, filtered exports mixing scopes). Twelve were fixed and one was kept as an explicit, documented definition; each fix has a regression test (`tests/product/test_review_regressions.py`).
 
-Not built yet: the Japanese UI toggle. The app ships as a container image built by GitHub Actions CI and runs on Azure Container Apps.
+The app ships as a container image built and tested by GitHub Actions, and runs on Azure Container Apps.
 
 ---
 
@@ -116,11 +130,15 @@ These are adjusted associations from observational data, supported by a dose-res
 
 ```
 FastAPI app (mieru.main:create_app) — one process
+ ├─ /api/atlas/*            businesses on one line model: pages, Why Engine, questions
+ ├─ /api/lab/*              Causal Lab results, test planner and reader
+ ├─ /api/japan/*            tax study and retail sales
+ ├─ /api/decide/*           stock planner, what-if, memos
  ├─ /api/olist/*            Olist dashboards (read-only DuckDB, marts 01–07)
  ├─ /api/olist/research/*   original research API, mounted unchanged
  ├─ /api/metrics/olist/*    Olist metric registry + Metric Debugger
  ├─ /api/datasets/*         upload → status → dashboard / performance / customers / forecast /
- │                          insights / quality / explain / exports / policies / mapping
+ │                          insights / quality / why / ask / explain / exports / policies / mapping
  └─ /*                      React single-page app (frontend/dist)
 ```
 
@@ -133,15 +151,27 @@ FastAPI app (mieru.main:create_app) — one process
 | `mieru/analytics/` | dashboard, performance (bridge, profitability, returns, discounts, concentration), customer intelligence |
 | `mieru/quality/`, `mieru/insights/`, `mieru/forecast/`, `mieru/reports/` | Quality Explorer, Decision Center rules, forecasting engine, exports |
 | `mieru/datasets/`, `mieru/security/` | session-bound store, processing pool, TTL cleanup; cookies, CSRF, limits |
+| `atlas/`, `mieru/atlas/` | dbt models that clean each business into one line model; comparison metrics and stored pages |
+| `mieru/why/` | exact split of a change, segment search, weekly flags, planted-fault benchmark |
+| `mieru/causal/` | experiments, uplift, six effect estimators, recovery trial, late-delivery retest |
+| `mieru/japan/` | linked official series, price adjustment, tax-free forecast, margins |
+| `mieru/decide/`, `mieru/ask/` | product forecasts and order sizes, what-if, memos; question reader in English and Japanese |
 | `mieru/olist/` | Olist warehouse access, metric registry, dashboard services, market scorecards |
 | `run.py`, `src/`, `sql/01-03` | preserved research pipeline (`sql/04-07` add dashboard marts) |
 | `frontend/src/` | design tokens (light/dark), Plotly wrapper (cartesian bundle), Metric Debugger drawer, brand intro (`intro/`), pages |
 
 ## Testing
 
-Current status: **119 backend tests** and **113 frontend tests** pass, the typecheck is clean, the build succeeds and Prettier reports no issues.
+Current status: **296 backend tests** and **179 frontend tests** pass, along with 24 dbt data tests, the typecheck is clean, the build succeeds and Prettier reports no issues.
 - **Research:** the original 14 research tests, plus a baseline-regression test.
 - **Olist parity:** API values vs the research pipeline, reconciliation of every breakdown and scorecard, Metric Debugger invariants.
+- **Atlas:** row accounting for every metric, an independent pandas calculation of the retail totals, dbt marts vs the metric engine, stored pages vs live calculation, GMV reconciliation.
+- **Why Engine:** 400 random splits that must add up and reverse, agreement with the metric engine, an independent price index, weekly checks that never see later weeks, and a guard that fails if the engine changes after it was scored.
+- **Causal Lab:** every method against simulated data with a known effect, interval coverage over repeated runs, sample sizes against the textbook formula, published results against a direct calculation, and a guard that fails if the code changes after the run.
+- **Japan:** published growth rates, a price-only tax that must show no gap, a planted rush that must be found, margins that hold about 95% of the time, and one shop type recalculated with another library.
+- **Decide:** forecasts that must not change when later weeks do, a direct recalculation of the published error, ranges that keep their promise, and memo numbers read from the results.
+- **Ask:** 208 questions with their expected readings, answers equal to the metric engine, and odd input that must never break it.
+- **Languages:** every text has a Japanese version, no placeholder is lost, and uploaded values are never translated.
 - **Upload fixtures:** hand-computed results covering the double-count trap, duplicates, returns and discounts, cost reversal, CP932, EU number formats, multi-sheet XLSX, uncached formulas, ambiguous and mixed dates, ragged rows, multiple currencies and split payments.
 - **Analytics:** revenue bridge, profitability, concentration/Gini, customer intelligence, forecasting (leakage, identical backtests, interval coverage), insight gates, exports.
 - **Security and failure handling:** hostile files (sparse-sheet bomb, fake XLSX, empty file), oversize uploads, rate limits, CSRF, session isolation, cleanup scope, atomic policy updates.
@@ -159,9 +189,21 @@ Current status: **119 backend tests** and **113 frontend tests** pass, the typec
 | M10: exports (cleaned CSV, XLSX workbook, HTML/Markdown report) | ✅ |
 | M12: dark mode, accessibility, performance (Plotly partial bundle) | ✅ |
 | M11: Docker image, GitHub Actions CI, Azure Container Apps guide | ✅ |
-| M12: Japanese UI toggle | ⏸ deferred |
+| v2.0 Atlas: several businesses on one line model, dbt pipeline, comparison page | ✅ live |
+| v2.0 Why Engine: what moved a number, tested on planted causes | ✅ live |
+| v2.0 Causal Lab: experiments, uplift, and which methods recover a known effect | ✅ live |
+| v2.1 Japan study and Japanese interface | ✅ live |
+| v2.1 Decide: stock planner, what-if, memos | ✅ live |
+| v2.1 Ask: questions in plain words | ✅ live |
+| Funnels from shop events | not planned: no licence was found for the data |
 
 ## Limitations
+- The Atlas compares two businesses from different years, countries and business models. Differences describe the businesses and are not a ranking.
+- The Why Engine finds where a change happened, not what caused it. Its first guess is right about half the time on planted faults, and it is no better than the biggest mover for order surges and smaller baskets.
+- Causal Lab estimates assume the reasons behind an action were recorded. Its own trial shows how far off every method is when they were not.
+- The Japan study cannot separate the 2019 tax rise from the typhoon and the cashless rebate of the same month.
+- The stock planner uses sales in place of demand, and costs that you enter, because the shop never published them.
+- The Japanese interface was not checked by a professional translator. Downloaded reports are in English.
 - A bare `$` is read as USD, but it may be another dollar currency.
 - XLSX formulas are read from the cached values Excel saved; workbooks written by tools that store no cached values show those cells as missing (reported as invalid amounts).
 - Uploads live on local disk for 2 hours (60 minutes in the container image). There is no persistent storage, and sessions do not survive a server restart; on the hosted demo the app sleeps when idle, which also clears uploads.
@@ -170,21 +212,25 @@ Current status: **119 backend tests** and **113 frontend tests** pass, the typec
 
 ## Documentation and examples
 
-- [Architecture](docs/architecture.md) · [Metric definitions](docs/metric-definitions.md) · [Olist research write-up](docs/olist-research.md)
+- Studies: [Japan's 2019 tax rise](docs/japan-tax-2019.md) ([日本語](docs/japan-tax-2019.ja.md)) · [Causal Lab](docs/causal-lab.md) · [Olist research write-up](docs/olist-research.md)
+- Methods: [Why Engine](docs/why-engine.md) · [Decide](docs/decide.md) · [Questions and languages](docs/ask-and-languages.md) · [Metric definitions](docs/metric-definitions.md) · [Architecture](docs/architecture.md)
 - [Synthetic demo kit](demo/README.md): a fictional 2,400-row retail dataset (CSV and Japanese-header
   Excel) with the exact KPIs MIERU produces for it, to try on the live demo
 - Research marts: [order fulfilment](sql/01_mart_order_fulfillment.sql), [cohort retention](sql/02_mart_cohort_retention.sql), [seller Pareto](sql/03_mart_seller_pareto.sql)
-- [Third-party data notice](THIRD_PARTY_NOTICES.md): the Olist dataset and the results derived from it
-  (`baselines/`) are CC BY-NC-SA 4.0, not the author's
+- [Third-party data notice](THIRD_PARTY_NOTICES.md) and [data licence register](docs/data-licences.md): the datasets
+  and the results derived from them belong under their publishers' terms, not the author's
 
 ## What is in this repository
 
+- `mieru/why/`: the exact split of a revenue change, the segment search, weekly flags and the planted-fault benchmark
+- `mieru/causal/`: experiment statistics, six ways to estimate an effect, uplift targeting, the recovery trial and the late-delivery retest
+- `mieru/japan/`: the tax-free forecast and the study built on it; `mieru/decide/`: product forecasts, their scoring and the what-if rules; `mieru/ask/`: the question reader
 - `mieru/schema/`: parsing conventions, column profiles, multilingual column aliases and role inference
 - `mieru/metrics/`: metric definitions and the upload metric engine (exclusion precedence, invariants)
 - `mieru/quality/`: the Data Quality Impact Explorer; `mieru/insights/cards.py`: evidence-gated insight cards; `mieru/forecast/`: forecasting with rolling-origin backtests
 - `sql/01-03`: the research marts; `baselines/`: the frozen research figures and metrics (Olist-derived, CC BY-NC-SA 4.0)
-- `tests/product/`: forecasting and independent-review regression tests
-- `docs/` and `demo/`: architecture, metric definitions, research write-up and the synthetic demo kit
+- `tests/product/`: tests of the Why Engine, Causal Lab, Japan study, Decide and the question reader, plus forecasting and independent-review regression tests
+- `docs/` and `demo/`: studies, methods, architecture, metric definitions and the synthetic demo kit
 
 Not included, by design: the frontend, build files, container and deployment configuration,
 database migrations, data, CI workflows and the full commit history.
